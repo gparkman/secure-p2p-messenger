@@ -121,3 +121,4 @@ GitHub runs all of this on every pull request, on Python 3.10 and 3.13.
 
 - [architecture](docs/architecture/README.md)
 - [third-party notices](third-party-notices.md)
+- [MIT license](LICENSE)
