@@ -1,10 +1,10 @@
-# third-party notices
+# Third-party notices
 
-## lucide icons
+## Lucide icons
 
-the pictures in `secure_p2p/window/lucide_icons/` are icons from [lucide](https://lucide.dev) 1.96.0. the shapes are unchanged. `rsvg-convert --width 192 --height 192` turned each svg into a png.
+The pictures in `secure_p2p/window/lucide_icons/` are icons from [Lucide](https://lucide.dev) 1.96.0. The shapes are unchanged. `rsvg-convert --width 192 --height 192` turned each SVG into a PNG.
 
-lucide's full license:
+Lucide's full license:
 
 ```text
 ISC License
