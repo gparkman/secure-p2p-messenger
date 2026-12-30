@@ -157,6 +157,7 @@ class LeavingTest(unittest.TestCase):
         started = time.monotonic()
         other.server.close(should_notify_peer=True)
         self.assertAlmostEqual(time.monotonic() - started, 2, delta=0.5)
+        events_until(other.events, Closed, time_limit=1)
 
     def test_closing_without_a_goodbye_looks_like_a_lost_connection(self):
         _, server_events, client, _ = start_chat(self)
@@ -164,6 +165,21 @@ class LeavingTest(unittest.TestCase):
         self.assertFalse(client.is_connected)
         expected = [StatusChanged("Disconnected. The connection was lost."), Closed()]
         self.assertEqual(events_until(server_events, Closed), expected)
+
+    def test_only_the_peer_thread_closes_a_connection_except_on_windows(self):
+        server, server_events, _, _ = start_chat(self)
+        connection = server._connection
+        closed_by = []
+
+        def close():
+            closed_by.append(threading.current_thread())
+            connection.close()
+
+        server._connection = mock.Mock(wraps=connection, close=close)
+        server.close()
+        wait_for(server_events, Closed)
+        self.assertEqual(connection.fileno(), -1)
+        self.assertEqual(threading.current_thread() in closed_by, sys.platform == "win32")
 
     def test_a_program_can_end_during_a_chat(self):
         program = [sys.executable, "-c", PROGRAM_THAT_ENDS_DURING_A_CHAT]

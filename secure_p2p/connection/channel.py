@@ -96,10 +96,13 @@ def associated_data(sender: Role, sequence: int) -> bytes:
 
 
 def hang_up(connection: socket.socket) -> None:
-    try:
-        connection.shutdown(socket.SHUT_RDWR)
-    except OSError:
-        pass  # Already shut down.
+    # One at a time, because after a goodbye macOS refuses both at once and leaves the reading thread waiting. Reading
+    # comes last, because that thread may close the connection as soon as it wakes.
+    for direction in (socket.SHUT_WR, socket.SHUT_RD):
+        try:
+            connection.shutdown(direction)
+        except OSError:
+            pass  # Already shut down.
 
 
 def _read_frame(connection: socket.socket, deadline: float | None = None) -> bytes | None:
