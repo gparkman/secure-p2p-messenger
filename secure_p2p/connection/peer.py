@@ -1,4 +1,5 @@
 import socket
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -108,7 +109,10 @@ class Peer:
                 self._listener.close()
         if self._connection is not None:
             hang_up(self._connection)
-            self._connection.close()
+            # That wakes the peer thread, which closes the connection. On macOS and Linux, closing it here too could
+            # leave that thread waiting until its time limit. On Windows, only closing it wakes that thread.
+            if sys.platform == "win32":
+                self._connection.close()
 
     def _say_goodbye(self) -> None:
         """Closing with unread data resets the connection, which can destroy the last messages in both directions. So
