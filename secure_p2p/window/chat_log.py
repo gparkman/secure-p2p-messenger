@@ -51,9 +51,11 @@ class ChatLog:
         self,
         parent: tk.Misc,
         theme: Theme,
+        on_play: Callable[[Attachment], None],
         on_download: Callable[[Attachment], None],
     ):
         self._theme = theme
+        self._on_play = on_play
         self._on_download = on_download
         # Tk shows an image only while Python still holds a reference to it.
         self._thumbnails: list[ImageTk.PhotoImage] = []
@@ -126,8 +128,11 @@ class ChatLog:
         row = tk.Frame(self._text, bg=BOX_BACKGROUND, cursor="arrow")
         if is_image(attachment.name):
             self._add_thumbnail(row, attachment.content)
-        description = f"{shorten_name(attachment.name)}, {format_size(len(attachment.content))}"
+        name = "Voice recording" if attachment.is_voice else shorten_name(attachment.name)
+        description = f"{name}, {format_size(len(attachment.content))}"
         tk.Label(row, text=description, font=FONT, fg=TEXT_COLOR, bg=BOX_BACKGROUND).pack(side=tk.LEFT)
+        if attachment.is_voice:
+            self._add_icon_button(row, "play", lambda: self._on_play(attachment))
         self._add_icon_button(row, "download", lambda: self._on_download(attachment))
         # Gives the row its real height now, or scrolling to the end stops short of it.
         row.update_idletasks()

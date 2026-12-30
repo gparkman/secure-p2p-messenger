@@ -44,6 +44,9 @@ class SaveToDownloadsTest(unittest.TestCase):
     def test_text_direction_marks_cannot_disguise_an_extension(self):
         self.assertEqual(save_to_downloads(Attachment("photo\u202egnp.exe", b""), self.folder).name, "photo_gnp.exe")
 
+    def test_a_voice_clip_is_saved_as_wav(self):
+        self.assertEqual(save_to_downloads(Attachment.voice(b"clip"), self.folder).suffix, ".wav")
+
 
 if __name__ == "__main__":
     unittest.main()

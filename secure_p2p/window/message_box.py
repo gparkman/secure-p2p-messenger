@@ -1,17 +1,20 @@
 import tkinter as tk
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from tkinter import ttk
 
 from PIL import ImageTk
 
+from secure_p2p.connection.protocol import Attachment
 from secure_p2p.window.attachment_preview import format_size, is_image, load_thumbnail, shorten_name
+from secure_p2p.window.icons import draw_sound_bars
 from secure_p2p.window.theme import (
     BOX_BACKGROUND,
     BOX_PADDING,
     BOX_STYLE,
     FONT,
     ICON_BUTTON_STYLE,
+    ICON_SIZE,
     MUTED_TEXT_COLOR,
     ROW_GAP,
     SELECTION_COLOR,
@@ -27,6 +30,8 @@ TEXT_HEIGHT_LINES = 3
 PREVIEW_SIZE = (px(32), px(24))
 SHIFT_KEY_MASK = 0x0001
 
+StagedMedia = Path | Attachment
+
 
 class MessageBox:
     def __init__(
@@ -35,11 +40,14 @@ class MessageBox:
         theme: Theme,
         on_send: Callable[[], None],
         on_attach: Callable[[], None],
+        on_record: Callable[[], None],
     ):
-        self.staged: Path | None = None
+        self.staged: StagedMedia | None = None
         self._on_send = on_send
+        self._microphone_icon = theme.icons["record"]
         # Tk shows an image only while Python still holds a reference to it.
         self._preview_image: ImageTk.PhotoImage | None = None
+        self._sound_bars: ImageTk.PhotoImage | None = None
         self.frame = ttk.Frame(parent, style=BOX_STYLE, padding=px(BOX_PADDING))
 
         self._attachment_row = tk.Frame(self.frame, bg=BOX_BACKGROUND)
@@ -85,6 +93,10 @@ class MessageBox:
         buttons = tk.Frame(self.frame, bg=BOX_BACKGROUND)
         buttons.pack(fill=tk.X, pady=(px(ROW_GAP), 0))
         ttk.Button(buttons, image=theme.icons["attach"], command=on_attach, style=ICON_BUTTON_STYLE).pack(side=tk.LEFT)
+        self._record_button = ttk.Button(
+            buttons, image=self._microphone_icon, command=on_record, style=ICON_BUTTON_STYLE
+        )
+        self._record_button.pack(side=tk.LEFT, padx=px(ROW_GAP))
 
     @property
     def text(self) -> str:
@@ -98,19 +110,29 @@ class MessageBox:
     def focus(self) -> None:
         self._text.focus_set()
 
-    def stage(self, staged: Path | None) -> None:
+    def stage(self, staged: StagedMedia | None) -> None:
         self.staged = staged
         if staged is None:
             self._attachment_row.pack_forget()
             return
-        description = f"{shorten_name(staged.name)}, {format_size(staged.stat().st_size)}"
+        if isinstance(staged, Attachment):
+            description = f"Voice recording, {format_size(len(staged.content))}"
+        else:
+            description = f"{shorten_name(staged.name)}, {format_size(staged.stat().st_size)}"
         self._attachment_label.config(text=description)
         self._show_preview(staged)
         self._attachment_row.pack(anchor=tk.W, pady=(0, px(ROW_GAP)), before=self._text)
         self.focus()
 
-    def _show_preview(self, staged: Path) -> None:
-        image = load_thumbnail(staged, PREVIEW_SIZE) if is_image(staged.name) else None
+    def show_sound_bars(self, loudnesses: Sequence[float]) -> None:
+        self._sound_bars = ImageTk.PhotoImage(draw_sound_bars(loudnesses, px(ICON_SIZE)), master=self._record_button)
+        self._record_button.config(image=self._sound_bars)
+
+    def show_microphone(self) -> None:
+        self._record_button.config(image=self._microphone_icon)
+
+    def _show_preview(self, staged: StagedMedia) -> None:
+        image = load_thumbnail(staged, PREVIEW_SIZE) if isinstance(staged, Path) and is_image(staged.name) else None
         if image is None:
             self._preview.pack_forget()
             return

@@ -5,6 +5,7 @@ from pathlib import Path
 from secure_p2p.connection.protocol import TEXT_ENCODING, Attachment
 
 DOWNLOADS_FOLDER = Path.home() / "Downloads"
+VOICE_EXTENSION = ".wav"
 FALLBACK_NAME = "download"
 MAX_STEM_BYTES = 180
 MAX_EXTENSION_CHARACTERS = 16
@@ -18,7 +19,7 @@ _DEVICE_NAME = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\.|$)", re.IGNORECASE)
 def save_to_downloads(attachment: Attachment, folder: Path = DOWNLOADS_FOLDER) -> Path:
     safe_name = _UNSAFE_CHARACTERS.sub("_", attachment.name).strip(" .") or FALLBACK_NAME
     name = Path(f"_{safe_name}" if _DEVICE_NAME.match(safe_name) else safe_name)
-    extension = name.suffix[:MAX_EXTENSION_CHARACTERS]
+    extension = VOICE_EXTENSION if attachment.is_voice else name.suffix[:MAX_EXTENSION_CHARACTERS]
     stem = name.stem.encode(TEXT_ENCODING)[:MAX_STEM_BYTES].decode(TEXT_ENCODING, errors="ignore")
     folder.mkdir(parents=True, exist_ok=True)
     for number in count():

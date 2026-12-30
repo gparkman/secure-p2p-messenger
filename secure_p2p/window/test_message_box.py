@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image
 
+from secure_p2p.connection.protocol import Attachment
 from secure_p2p.window.message_box import MessageBox
 from secure_p2p.window.theme import Theme, px
 from secure_p2p.window.window_test_support import HiddenWindowTest, find_all, is_shown, text_of
@@ -23,6 +24,7 @@ class MessageBoxTest(HiddenWindowTest):
             self.theme,
             on_send=lambda: self.calls.append("send"),
             on_attach=lambda: self.calls.append("attach"),
+            on_record=lambda: self.calls.append("record"),
         )
         self.box.frame.pack()
         self.typing_area = find_all(self.root, tk.Text)[0]
@@ -50,9 +52,10 @@ class MessageBoxTest(HiddenWindowTest):
         self.box.text = "replaced"
         self.assertEqual(self.box.text, "replaced")
 
-    def test_the_plus_button_attaches(self):
-        self.icon_buttons(self.theme.icons["attach"])[0].invoke()
-        self.assertEqual(self.calls, ["attach"])
+    def test_the_buttons_attach_and_record(self):
+        for icon, call in (("attach", "attach"), ("record", "record")):
+            self.icon_buttons(self.theme.icons[icon])[0].invoke()
+            self.assertEqual(self.calls.pop(), call)
 
     def test_an_attached_file_shows_its_name_and_size_until_it_is_removed(self):
         path = self.folder / "notes.txt"
@@ -63,6 +66,10 @@ class MessageBoxTest(HiddenWindowTest):
         self.icon_buttons(self.theme.icons["remove"])[0].invoke()
         self.assertIsNone(self.box.staged)
         self.assertNotIn("notes.txt, 2 KB", self.shown_labels())
+
+    def test_a_voice_clip_shows_its_size(self):
+        self.box.stage(Attachment.voice(bytes(3072)))
+        self.assertIn("Voice recording, 3 KB", self.shown_labels())
 
     def test_only_a_picture_shows_a_small_preview(self):
         picture, notes = self.folder / "photo.PNG", self.folder / "notes.txt"
@@ -83,6 +90,13 @@ class MessageBoxTest(HiddenWindowTest):
                     for image in images
                 ]
                 self.assertEqual(sizes, expected)
+
+    def test_the_microphone_turns_into_sound_bars_and_back(self):
+        microphone = self.theme.icons["record"]
+        self.box.show_sound_bars([0.1, 0.5, 1.0])
+        self.assertEqual(self.icon_buttons(microphone), [])
+        self.box.show_microphone()
+        self.assertEqual(len(self.icon_buttons(microphone)), 1)
 
 
 if __name__ == "__main__":

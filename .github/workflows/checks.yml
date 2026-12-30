@@ -28,7 +28,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: requirements*.txt
-      - run: sudo apt-get update && sudo apt-get install -y xvfb
+      - run: sudo apt-get update && sudo apt-get install -y libportaudio2 xvfb
       - run: pip install -r requirements-dev.txt
       - run: ruff format --check .
       - run: ruff check .
