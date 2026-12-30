@@ -10,12 +10,21 @@ Thumbs.db
 
 .env
 .env.*
+*.env
+.envrc
+secrets.json
+.aws/
+.pgpass
+.git-credentials
+client_secret*.json
+service-account*.json
 .netrc
 _netrc
 .npmrc
 .pypirc
 credentials*.json
 id_rsa*
+id_dsa*
 id_ecdsa*
 id_ed25519*
 *.key

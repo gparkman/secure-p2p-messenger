@@ -46,6 +46,13 @@ class MessageBoxTest(HiddenWindowTest):
                 self.handle_events()
                 self.assertEqual("Type a message..." in self.shown_labels(), body == "")
 
+    def test_a_click_on_the_hint_reaches_the_box(self):
+        hint = next(label for label in find_all(self.root, tk.Label) if text_of(label) == "Type a message...")
+        self.assertEqual(hint.bind(), ("<Button-1>",))
+
+    def test_the_box_is_three_lines_high(self):
+        self.assertEqual(self.typing_area.cget("height"), 3)
+
     def test_text_is_returned_without_the_space_around_it(self):
         self.box.text = "\n  two\nlines  \n"
         self.assertEqual(self.box.text, "two\nlines")
@@ -67,17 +74,24 @@ class MessageBoxTest(HiddenWindowTest):
         self.assertIsNone(self.box.staged)
         self.assertNotIn("notes.txt, 2 KB", self.shown_labels())
 
+    def test_a_long_file_name_is_shortened(self):
+        path = self.folder / ("a" * 100 + ".txt")
+        path.write_bytes(bytes(10))
+        self.box.stage(path)
+        self.assertIn("a" * 25 + "..." + "a" * 21 + ".txt, 10 bytes", self.shown_labels())
+
     def test_a_voice_clip_shows_its_size(self):
         self.box.stage(Attachment.voice(bytes(3072)))
         self.assertIn("Voice recording, 3 KB", self.shown_labels())
 
     def test_only_a_picture_shows_a_small_preview(self):
-        picture, notes = self.folder / "photo.PNG", self.folder / "notes.txt"
+        picture, tall, notes = self.folder / "photo.PNG", self.folder / "tall.png", self.folder / "notes.txt"
         Image.new("RGB", (400, 200)).save(picture)
+        Image.new("RGB", (200, 400)).save(tall)
         notes.write_text("notes")
         broken = self.folder / "broken.png"
         broken.write_text("not a picture")
-        for path, expected in ((picture, [(px(32), px(16))]), (notes, []), (picture, [(px(32), px(16))]), (broken, [])):
+        for path, expected in ((picture, [(px(32), px(16))]), (notes, []), (tall, [(px(12), px(24))]), (broken, [])):
             with self.subTest(path=path.name):
                 self.box.stage(path)
                 shown = [label for label in find_all(self.box.frame, tk.Label) if label.winfo_manager()]

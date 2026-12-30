@@ -1,11 +1,13 @@
 import os
 import socket
+import threading
 import time
 import unittest
+from unittest import mock
 
-from secure_p2p.connection.channel import SecureChannel, associated_data
+from secure_p2p.connection.channel import HELLO, SecureChannel, associated_data
 from secure_p2p.connection.cipher import KeyLength
-from secure_p2p.connection.protocol import Role
+from secure_p2p.connection.protocol import FRAME_LENGTH_BYTES, SETUP_BYTES, Role, decode_setup
 
 
 class SecureChannelTest(unittest.TestCase):
@@ -26,9 +28,34 @@ class SecureChannelTest(unittest.TestCase):
             payload = sender.send(b"hello")
             self.assertEqual(receiver.receive(), (payload, b"hello"))
 
+    def test_every_session_gets_new_keys(self):
+        setups = []
+        for _ in range(2):
+            self.agree(self.server_socket, Role.SERVER)
+            with self.client_socket.makefile("rb") as frame:
+                setups.append(decode_setup(frame.read(FRAME_LENGTH_BYTES + SETUP_BYTES)[FRAME_LENGTH_BYTES:]))
+        self.assertNotEqual(setups[0].salt, setups[1].salt)
+        self.assertNotEqual(setups[0].session_id, setups[1].session_id)
+
+    def test_two_threads_can_send_at_once(self):
+        server, client = self.open_channels()
+        encrypt = server._cipher.encrypt
+
+        def encrypt_slowly(*arguments):
+            time.sleep(0.05)
+            return encrypt(*arguments)
+
+        with mock.patch.object(server._cipher, "encrypt", encrypt_slowly):
+            senders = [threading.Thread(target=server.send, args=(body,)) for body in (b"one", b"two")]
+            for sender in senders:
+                sender.start()
+            for sender in senders:
+                sender.join()
+        self.assertCountEqual([client.receive()[1] for _ in senders], [b"one", b"two"])
+
     def test_a_host_that_hangs_up_before_its_setup_is_reported(self):
         self.server_socket.close()
-        with self.assertRaisesRegex(ConnectionError, "The host hung up."):
+        with self.assertRaisesRegex(ConnectionError, r"^The host hung up\.$"):
             self.agree(self.client_socket, Role.CLIENT)
 
     def test_a_deadline_that_has_passed_is_a_timeout(self):
@@ -45,6 +72,9 @@ class SecureChannelTest(unittest.TestCase):
         self.client_socket.settimeout(3)
         while self.client_socket.recv(1 << 20):
             pass
+
+    def test_the_hello_is_the_one_other_copies_send(self):
+        self.assertEqual(HELLO, b"secure-p2p hello")
 
     def test_a_frame_is_bound_to_its_sender_and_place(self):
         self.assertEqual(associated_data(Role.CLIENT, 1), b"client\0\0\0\0\0\0\0\x01")

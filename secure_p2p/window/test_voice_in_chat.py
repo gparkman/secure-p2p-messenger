@@ -23,6 +23,7 @@ class VoiceInChatTest(ChatWindowTest, SoundCardTest):
         self.assertEqual(self.record_button(), [])
         with mock.patch("secure_p2p.window.message_box.draw_sound_bars", wraps=draw_sound_bars) as draw:
             self.wait_until(lambda: draw.called and max(draw.call_args.args[0]) > 0)
+        self.assertEqual(len(draw.call_args.args[0]), 7)
         button.invoke()
         self.assertEqual(self.record_button(), [button])
         self.assertIsNotNone(self.processes[0].poll())

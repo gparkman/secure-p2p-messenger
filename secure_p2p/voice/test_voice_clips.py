@@ -6,7 +6,7 @@ from unittest import mock
 
 import numpy as np
 
-from secure_p2p.voice.audio import AudioError, VoicePlayer, VoiceRecorder, decode_wav, encode_wav
+from secure_p2p.voice.audio import START_LIMIT_SECONDS, AudioError, VoicePlayer, VoiceRecorder, decode_wav, encode_wav
 from secure_p2p.voice.voice_test_support import WAIT_SECONDS, SoundCardTest, wait_until
 
 
@@ -23,6 +23,15 @@ class RecordingTest(SoundCardTest):
         expected = [int(np.float32(-(index % 1000 / 1000)) * 32767) for index in range(len(samples))]
         self.assertEqual(samples[:, 0].tolist(), expected)
         self.assertIsNotNone(self.processes[0].poll())
+
+    def test_the_loudness_is_the_latest_sound(self):
+        recorder = VoiceRecorder()
+        for level, expected in ((0.25, 0.25), (0.75, 0.75), (0.5, 0.5), (3.0, 1.0)):
+            recorder._blocks.append(np.full(100, level, np.float32).tobytes())
+            self.assertEqual(recorder.loudness, expected)
+
+    def test_the_window_never_waits_long_for_a_sound_card(self):
+        self.assertLessEqual(START_LIMIT_SECONDS, 10)
 
     def test_a_recording_without_sound_is_nothing(self):
         self.sound_card("is silent")
@@ -41,7 +50,7 @@ class RecordingTest(SoundCardTest):
     def test_a_sound_card_that_never_answers_is_given_up_on(self):
         self.sound_card("never answers")
         started = time.monotonic()
-        with self.assertRaisesRegex(AudioError, "The sound card did not answer."):
+        with self.assertRaisesRegex(AudioError, r"The sound card did not answer\.\)$"):
             VoiceRecorder().start()
         self.assertLess(time.monotonic() - started, WAIT_SECONDS)
 
@@ -93,7 +102,7 @@ class PlayingTest(SoundCardTest):
 
     def test_a_damaged_clip_is_explained(self):
         for damaged in (b"", b"RIFF", encode_wav(self.CLIP)[:30]):
-            with self.subTest(size=len(damaged)), self.assertRaisesRegex(AudioError, "This voice clip is damaged."):
+            with self.subTest(size=len(damaged)), self.assertRaisesRegex(AudioError, r"^This voice clip is damaged\.$"):
                 VoicePlayer().play(damaged)
         self.assertEqual(self.processes, [])
 
