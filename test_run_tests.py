@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from run_tests import FILES_AT_ONCE
+
 SCRIPT = Path(__file__).with_name("run_tests.py")
 PASSING = "import unittest\nclass SomeTest(unittest.TestCase):\n    def test_one(self):\n        pass\n"
 OLD_CALL = PASSING.replace("pass", "__import__('warnings').warn('old', DeprecationWarning)")
@@ -24,6 +26,12 @@ class RunTestsTest(unittest.TestCase):
     def test_it_passes_when_every_file_passes(self):
         files = {"test_one.py": PASSING, "app/__init__.py": "", "app/test_two.py": PASSING}
         self.assertEqual(self.run_script(files), (0, "2 tests: OK\n"))
+
+    def test_every_process_loads_the_tests_before_any_test_runs(self):
+        counting = "import os\nos.mkdir(f'loaded-{os.getpid()}')\n" + PASSING.replace(
+            "pass", f"self.assertEqual(sum(name.startswith('loaded-') for name in os.listdir()), {FILES_AT_ONCE})"
+        )
+        self.assertEqual(self.run_script({"test_one.py": counting}), (0, "1 tests: OK\n"))
 
     def test_it_shows_skipped_tests_known_bugs_and_warnings(self):
         skipping = PASSING.replace("pass", "self.skipTest('not here')")
