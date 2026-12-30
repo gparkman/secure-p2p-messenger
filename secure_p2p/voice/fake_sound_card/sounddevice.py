@@ -2,8 +2,7 @@ import json
 import os
 import threading
 import time
-
-import numpy as np
+from array import array
 
 BLOCK_FRAMES = 441
 BLOCK_SECONDS = 0.01
@@ -15,10 +14,11 @@ class PortAudioError(Exception):
 
 
 class _Stream:
-    def __init__(self, samplerate, channels, dtype, callback):
-        self._format = {"rate": samplerate, "channels": channels, "type": np.dtype(dtype).name}
-        self._shape = (BLOCK_FRAMES, channels)
+    def __init__(self, samplerate, channels, dtype, callback, dither_off=False):
+        self._format = {"rate": samplerate, "channels": channels, "type": dtype}
+        self._block_bytes = BLOCK_FRAMES * channels * {"uint8": 1, "int16": 2, "float32": 4}[dtype]
         self._callback = callback
+        self._dither = 0 if dither_off else 1
 
     def start(self):
         if BEHAVIOR == "never answers":
@@ -28,22 +28,26 @@ class _Stream:
         threading.Thread(target=self._run, daemon=True).start()
 
 
-class InputStream(_Stream):
+class RawInputStream(_Stream):
     def _run(self):
         position = 0
+        block = array("h", bytes(self._block_bytes))
         while BEHAVIOR != "is silent":
-            block = -(np.arange(position, position + BLOCK_FRAMES) % 1000 / 1000)
-            self._callback(block.astype(self._format["type"]).reshape(self._shape), BLOCK_FRAMES, None, None)
+            for index in range(BLOCK_FRAMES):
+                block[index] = -32 * ((position + index) % 1000) + self._dither
+            # A sound card's buffer is only there during the callback.
+            with memoryview(block).cast("B") as microphone:
+                self._callback(microphone, BLOCK_FRAMES, None, None)
             position += BLOCK_FRAMES
             time.sleep(BLOCK_SECONDS)
 
 
-class OutputStream(_Stream):
+class RawOutputStream(_Stream):
     def _run(self):
         with open(os.environ["FAKE_SOUND_CARD_OUTPUT"], "ab", buffering=0) as output:
             output.write(json.dumps(self._format).encode() + b"\n")
             while True:
-                block = np.full(self._shape, 99, self._format["type"])
-                self._callback(block, BLOCK_FRAMES, None, None)
-                output.write(block.tobytes())
+                block = bytearray(b"\x63" * self._block_bytes)
+                self._callback(memoryview(block), BLOCK_FRAMES, None, None)
+                output.write(block)
                 time.sleep(BLOCK_SECONDS)

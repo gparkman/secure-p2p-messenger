@@ -7,17 +7,17 @@ import subprocess
 import sys
 import threading
 import wave
+from array import array
 from pathlib import Path
-
-import numpy as np
+from typing import NamedTuple
 
 SAMPLE_RATE_HZ = 44_100
 RECORDING_CHANNELS = 1
-RECORDING_SAMPLE_TYPE = np.dtype(np.float32)
-RECORDING_READ_BYTES = SAMPLE_RATE_HZ // 20 * RECORDING_SAMPLE_TYPE.itemsize
+RECORDING_SAMPLE_TYPE = "int16"
 PCM16_SAMPLE_BYTES = 2
+RECORDING_READ_BYTES = SAMPLE_RATE_HZ // 20 * PCM16_SAMPLE_BYTES
 PCM16_MAX = 32767
-_SAMPLE_TYPE_BY_WIDTH = {1: np.uint8, 2: np.int16}
+_SAMPLE_TYPE_BY_WIDTH = {1: ("uint8", 1), 2: ("int16", 2)}
 STARTED = b"\0"
 START_LIMIT_SECONDS = 10.0
 PROJECT_FOLDER = Path(__file__).parent.parent.parent
@@ -43,13 +43,13 @@ class VoiceRecorder:
         self._process.kill()
         self._reader.join()
         self._process.wait()
-        recorded = b"".join(self._blocks)
-        samples = _to_samples(recorded)
-        return encode_wav(samples.reshape((-1, RECORDING_CHANNELS))) if len(samples) else None
+        samples = _whole_samples(b"".join(self._blocks))
+        return encode_wav(samples) if samples else None
 
     @property
     def loudness(self) -> float:
-        return min(1.0, float(np.abs(_to_samples(self._blocks[-1])).max(initial=0))) if self._blocks else 0.0
+        latest = array("h", _whole_samples(self._blocks[-1])) if self._blocks else ()
+        return min(1.0, max(map(abs, latest), default=0) / PCM16_MAX)
 
     def _keep_blocks(self) -> None:
         while block := self._process.stdout.read(RECORDING_READ_BYTES):
@@ -103,25 +103,35 @@ def _start_audio_process(action: str, wav_bytes: bytes = b"") -> subprocess.Pope
     return process
 
 
-def _to_samples(recorded: bytes) -> np.ndarray:
-    return np.frombuffer(recorded, RECORDING_SAMPLE_TYPE, len(recorded) // RECORDING_SAMPLE_TYPE.itemsize)
+def _whole_samples(recorded: bytes) -> bytes:
+    return recorded[: len(recorded) // PCM16_SAMPLE_BYTES * PCM16_SAMPLE_BYTES]
 
 
-def encode_wav(samples: np.ndarray, sample_rate_hz: int = SAMPLE_RATE_HZ) -> bytes:
-    pcm = (np.clip(samples, -1.0, 1.0) * PCM16_MAX).astype("<i2")
+def encode_wav(samples: bytes) -> bytes:
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as wav_file:
-        wav_file.setnchannels(pcm.shape[1] if pcm.ndim > 1 else 1)
+        wav_file.setnchannels(RECORDING_CHANNELS)
         wav_file.setsampwidth(PCM16_SAMPLE_BYTES)
-        wav_file.setframerate(sample_rate_hz)
-        wav_file.writeframes(pcm.tobytes())
+        wav_file.setframerate(SAMPLE_RATE_HZ)
+        wav_file.writeframes(samples)
     return buffer.getvalue()
 
 
-def decode_wav(wav_bytes: bytes) -> tuple[np.ndarray, int]:
+class Clip(NamedTuple):
+    samples: bytes
+    sample_type: str
+    channels: int
+    sample_rate_hz: int
+    frame_count: int
+
+
+def decode_wav(wav_bytes: bytes) -> Clip:
     with wave.open(io.BytesIO(wav_bytes), "rb") as wav_file:
         channels = wav_file.getnchannels()
-        sample_type = _SAMPLE_TYPE_BY_WIDTH.get(wav_file.getsampwidth(), np.float32)
-        samples = np.frombuffer(wav_file.readframes(wav_file.getnframes()), dtype=sample_type)
+        sample_type, sample_bytes = _SAMPLE_TYPE_BY_WIDTH.get(wav_file.getsampwidth(), ("float32", 4))
+        samples = wav_file.readframes(wav_file.getnframes())
         sample_rate_hz = wav_file.getframerate()
-    return samples.reshape((-1, channels)), sample_rate_hz
+    frame_count, extra_bytes = divmod(len(samples), channels * sample_bytes)
+    if extra_bytes:
+        raise ValueError("the clip ends in the middle of a sample")
+    return Clip(samples, sample_type, channels, sample_rate_hz, frame_count)
