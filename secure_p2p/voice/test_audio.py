@@ -1,11 +1,16 @@
+import sys
 import unittest
 import wave
 from array import array
 from io import BytesIO
+from unittest import mock
 
 from secure_p2p.voice.audio import SAMPLE_RATE_HZ, Clip, decode_wav, encode_wav
-from secure_p2p.voice.audio_process import ClipPlayer
-from secure_p2p.voice.voice_test_support import make_clip
+from secure_p2p.voice.voice_test_support import FAKE_SOUND_CARD, make_clip
+
+# The real sounddevice can't load on a computer without a sound server.
+with mock.patch.object(sys, "path", [str(FAKE_SOUND_CARD), *sys.path]):
+    from secure_p2p.voice.audio_process import ClipPlayer
 
 
 class WavTest(unittest.TestCase):
