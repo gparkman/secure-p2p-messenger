@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from run_tests import FILES_AT_ONCE
+
 SCRIPT = Path(__file__).with_name("run_tests.py")
 PASSING = "import unittest\nclass SomeTest(unittest.TestCase):\n    def test_one(self):\n        pass\n"
 OLD_CALL = PASSING.replace("pass", "__import__('warnings').warn('old', DeprecationWarning)")
@@ -25,6 +27,12 @@ class RunTestsTest(unittest.TestCase):
         files = {"test_one.py": PASSING, "app/__init__.py": "", "app/test_two.py": PASSING}
         self.assertEqual(self.run_script(files), (0, "2 tests: OK\n"))
 
+    def test_every_process_loads_the_tests_before_any_test_runs(self):
+        counting = "import os\nos.mkdir(f'loaded-{os.getpid()}')\n" + PASSING.replace(
+            "pass", f"self.assertEqual(sum(name.startswith('loaded-') for name in os.listdir()), {FILES_AT_ONCE})"
+        )
+        self.assertEqual(self.run_script({"test_one.py": counting}), (0, "1 tests: OK\n"))
+
     def test_it_shows_skipped_tests_known_bugs_and_warnings(self):
         skipping = PASSING.replace("pass", "self.skipTest('not here')")
         known_bug = PASSING.replace("def", "@unittest.expectedFailure\n    def").replace("pass", "self.fail()")
@@ -42,12 +50,15 @@ class RunTestsTest(unittest.TestCase):
         failing = PASSING.replace("pass", "self.fail('oh no')")
         load_once = "import os\nos.mkdir('loaded')\n" + PASSING
         end_early = PASSING.replace("pass", "__import__('os')._exit(0)")
+        quit_first = "import sys\ndef {}(*_):\n    sys.exit(0)\n" + PASSING
         end_badly = PASSING.replace("pass", "__import__('atexit').register(__import__('os')._exit, 3)")
         for problem, files, options, reason in (
             ("a test fails", {"app/__init__.py": "", "app/test_bad.py": failing}, (), "oh no"),
             ("a file can't be loaded", {"test_bad.py": "import nothing_like_this"}, (), "nothing_like_this"),
             ("a file only loads once", {"test_bad.py": load_once}, (), "loaded different tests"),
             ("a test ends the process", {"test_bad.py": end_early}, (), "terminated abruptly"),
+            ("a file quits before its tests", {"test_bad.py": quit_first.format("setUpModule")}, (), "called sys.exit"),
+            ("a file quits while loading", {"test_bad.py": quit_first.format("load_tests")}, (), "called sys.exit"),
             ("a process crashes after its tests", {"test_bad.py": end_badly}, (), "2 tests: FAILED"),
             ("a warning counts as an error", {"test_bad.py": OLD_CALL}, ("-Werror::DeprecationWarning",), "old"),
             ("there are no tests", {}, (), "0 tests: FAILED"),

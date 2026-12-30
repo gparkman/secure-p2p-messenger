@@ -18,11 +18,9 @@ def find_free_port(kind):
         return probe.getsockname()[1]
 
 
-def find_discovery_port():
-    """Finds a port no other running test announces to or searches on, so their hosts and clients can't get mixed up."""
+def reserve_discovery_port():
     while True:
         port = find_free_port(socket.SOCK_DGRAM)
-        # Peers use this port for UDP only, so holding it for TCP until this process ends keeps it out of other tests.
         reservation = socket.socket()
         try:
             reservation.bind((LOOPBACK_ADDRESS, port))
@@ -34,8 +32,7 @@ def find_discovery_port():
 
 
 def find_free_ports():
-    # Holding the discovery port first keeps the same number from being picked for hosting.
-    discovery_port = find_discovery_port()
+    discovery_port = reserve_discovery_port()
     return find_free_port(socket.SOCK_STREAM), discovery_port
 
 
