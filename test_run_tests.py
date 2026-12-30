@@ -42,12 +42,15 @@ class RunTestsTest(unittest.TestCase):
         failing = PASSING.replace("pass", "self.fail('oh no')")
         load_once = "import os\nos.mkdir('loaded')\n" + PASSING
         end_early = PASSING.replace("pass", "__import__('os')._exit(0)")
+        quit_first = "import sys\ndef {}(*_):\n    sys.exit(0)\n" + PASSING
         end_badly = PASSING.replace("pass", "__import__('atexit').register(__import__('os')._exit, 3)")
         for problem, files, options, reason in (
             ("a test fails", {"app/__init__.py": "", "app/test_bad.py": failing}, (), "oh no"),
             ("a file can't be loaded", {"test_bad.py": "import nothing_like_this"}, (), "nothing_like_this"),
             ("a file only loads once", {"test_bad.py": load_once}, (), "loaded different tests"),
             ("a test ends the process", {"test_bad.py": end_early}, (), "terminated abruptly"),
+            ("a file quits before its tests", {"test_bad.py": quit_first.format("setUpModule")}, (), "called sys.exit"),
+            ("a file quits while loading", {"test_bad.py": quit_first.format("load_tests")}, (), "called sys.exit"),
             ("a process crashes after its tests", {"test_bad.py": end_badly}, (), "2 tests: FAILED"),
             ("a warning counts as an error", {"test_bad.py": OLD_CALL}, ("-Werror::DeprecationWarning",), "old"),
             ("there are no tests", {}, (), "0 tests: FAILED"),

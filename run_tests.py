@@ -59,8 +59,13 @@ def main():
     # A process can still crash after its last test.
     has_failed = has_failed or any(process.exitcode for process in processes)
     print(f"{test_count} tests: {'FAILED' if has_failed else 'OK'}")
-    sys.exit(has_failed)
+    return has_failed
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        has_failed = main()
+    except SystemExit as error:
+        # Its exit code can be 0, which would look like a pass.
+        raise RuntimeError("a test file called sys.exit, so some tests didn't run") from error
+    sys.exit(has_failed)
