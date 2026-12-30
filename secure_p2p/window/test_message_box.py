@@ -1,0 +1,89 @@
+import tkinter as tk
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from PIL import Image
+
+from secure_p2p.window.message_box import MessageBox
+from secure_p2p.window.theme import Theme, px
+from secure_p2p.window.window_test_support import HiddenWindowTest, find_all, is_shown, text_of
+
+
+class MessageBoxTest(HiddenWindowTest):
+    def setUp(self):
+        super().setUp()
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.theme = Theme(self.root)
+        self.calls = []
+        self.box = MessageBox(
+            self.root,
+            self.theme,
+            on_send=lambda: self.calls.append("send"),
+            on_attach=lambda: self.calls.append("attach"),
+        )
+        self.box.frame.pack()
+        self.typing_area = find_all(self.root, tk.Text)[0]
+        self.handle_events()
+
+    def shown_labels(self):
+        return [text_of(label) for label in find_all(self.root, tk.Label) if is_shown(label)]
+
+    def test_return_sends_and_shift_return_adds_a_line(self):
+        self.assertTrue(self.press_return(self.typing_area, shift=True))
+        self.assertEqual(self.calls, [])
+        self.assertFalse(self.press_return(self.typing_area))
+        self.assertEqual(self.calls, ["send"])
+
+    def test_the_hint_shows_only_while_the_box_is_empty(self):
+        for body in ("", "typed", "", " "):
+            with self.subTest(body=body):
+                self.box.text = body
+                self.handle_events()
+                self.assertEqual("Type a message..." in self.shown_labels(), body == "")
+
+    def test_text_is_returned_without_the_space_around_it(self):
+        self.box.text = "\n  two\nlines  \n"
+        self.assertEqual(self.box.text, "two\nlines")
+        self.box.text = "replaced"
+        self.assertEqual(self.box.text, "replaced")
+
+    def test_the_plus_button_attaches(self):
+        self.icon_buttons(self.theme.icons["attach"])[0].invoke()
+        self.assertEqual(self.calls, ["attach"])
+
+    def test_an_attached_file_shows_its_name_and_size_until_it_is_removed(self):
+        path = self.folder / "notes.txt"
+        path.write_bytes(bytes(2048))
+        self.box.stage(path)
+        self.assertEqual(self.box.staged, path)
+        self.assertIn("notes.txt, 2 KB", self.shown_labels())
+        self.icon_buttons(self.theme.icons["remove"])[0].invoke()
+        self.assertIsNone(self.box.staged)
+        self.assertNotIn("notes.txt, 2 KB", self.shown_labels())
+
+    def test_only_a_picture_shows_a_small_preview(self):
+        picture, notes = self.folder / "photo.PNG", self.folder / "notes.txt"
+        Image.new("RGB", (400, 200)).save(picture)
+        notes.write_text("notes")
+        broken = self.folder / "broken.png"
+        broken.write_text("not a picture")
+        for path, expected in ((picture, [(px(32), px(16))]), (notes, []), (picture, [(px(32), px(16))]), (broken, [])):
+            with self.subTest(path=path.name):
+                self.box.stage(path)
+                shown = [label for label in find_all(self.box.frame, tk.Label) if label.winfo_manager()]
+                images = [str(label.cget("image")) for label in shown if str(label.cget("image"))]
+                sizes = [
+                    (
+                        self.root.tk.getint(self.root.tk.call("image", "width", image)),
+                        self.root.tk.getint(self.root.tk.call("image", "height", image)),
+                    )
+                    for image in images
+                ]
+                self.assertEqual(sizes, expected)
+
+
+if __name__ == "__main__":
+    unittest.main()
