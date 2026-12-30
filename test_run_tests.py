@@ -48,11 +48,13 @@ class RunTestsTest(unittest.TestCase):
 
     def test_it_fails_and_says_why(self):
         failing = PASSING.replace("pass", "self.fail('oh no')")
+        passing_later = PASSING.replace("pass", "__import__('time').sleep(0.5)")
         load_once = "import os\nos.mkdir('loaded')\n" + PASSING
         end_early = PASSING.replace("pass", "__import__('os')._exit(0)")
         quit_first = "import sys\ndef {}(*_):\n    sys.exit(0)\n" + PASSING
         end_badly = PASSING.replace("pass", "__import__('atexit').register(__import__('os')._exit, 3)")
         for problem, files, options, reason in (
+            ("a test fails first", {"test_bad.py": failing, "test_later.py": passing_later}, (), "oh no"),
             ("a test fails", {"app/__init__.py": "", "app/test_bad.py": failing}, (), "oh no"),
             ("a file can't be loaded", {"test_bad.py": "import nothing_like_this"}, (), "nothing_like_this"),
             ("a file only loads once", {"test_bad.py": load_once}, (), "loaded different tests"),
