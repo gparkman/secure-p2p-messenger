@@ -81,10 +81,17 @@ class ChatTest(unittest.TestCase):
     def test_two_attachments_sent_at_once_arrive_whole(self):
         attachments = [Attachment(name, name.encode() * 200_000) for name in ("a", "b")]
         senders = [threading.Thread(target=self.server.send_attachment, args=(each,)) for each in attachments]
-        for sender in senders:
-            sender.start()
-        for sender in senders:
-            sender.join()
+        send = self.server._send
+
+        def send_slowly(message):
+            time.sleep(0.02)
+            return send(message)
+
+        with mock.patch.object(self.server, "_send", send_slowly):
+            for sender in senders:
+                sender.start()
+            for sender in senders:
+                sender.join()
         received = [wait_for(self.client_events, AttachmentReceived).attachment for _ in attachments]
         self.assertCountEqual(received, attachments)
 
@@ -101,7 +108,7 @@ class LeavingTest(unittest.TestCase):
         client.close(should_notify_peer=True)
         self.assertEqual(events_until(server_events, Closed), [StatusChanged("The other side disconnected."), Closed()])
         self.assertFalse(server.is_connected)
-        with self.assertRaises(NotConnectedError):
+        with self.assertRaisesRegex(NotConnectedError, "^No active connection!$"):
             server.send_text("anyone there?")
 
     def test_the_last_texts_arrive_while_the_other_side_is_sending(self):

@@ -3,7 +3,8 @@ from io import BytesIO
 
 from PIL import Image
 
-from secure_p2p.window.attachment_preview import THUMBNAIL_SIZE, format_size, load_thumbnail, shorten_name
+from secure_p2p.window.attachment_preview import format_size, is_image, load_thumbnail, shorten_name
+from secure_p2p.window.theme import px
 
 
 def encode_png(width: int, height: int) -> bytes:
@@ -14,10 +15,14 @@ def encode_png(width: int, height: int) -> bytes:
 
 class LoadThumbnailTest(unittest.TestCase):
     def test_shrinks_an_image_to_fit_the_thumbnail(self):
-        thumbnail = load_thumbnail(BytesIO(encode_png(300, 150)))
-        self.assertLessEqual(thumbnail.width, THUMBNAIL_SIZE[0])
-        self.assertLessEqual(thumbnail.height, THUMBNAIL_SIZE[1])
-        self.assertEqual(thumbnail.width, 2 * thumbnail.height)
+        self.assertEqual(load_thumbnail(BytesIO(encode_png(300, 150))).size, (px(96), px(48)))
+        self.assertEqual(load_thumbnail(BytesIO(encode_png(150, 300))).size, (px(48), px(96)))
+
+    def test_pictures_are_known_by_their_extension(self):
+        for name in ("a.png", "a.jpg", "a.JPEG", "a.gif", "a.bmp"):
+            self.assertTrue(is_image(name), name)
+        for name in ("a.txt", "a.png.exe", "png"):
+            self.assertFalse(is_image(name), name)
 
     def test_returns_none_for_bytes_that_are_not_an_image(self):
         corrupt_files = {

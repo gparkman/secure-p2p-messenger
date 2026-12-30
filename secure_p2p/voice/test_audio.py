@@ -1,4 +1,6 @@
+import io
 import unittest
+import wave
 
 import numpy as np
 
@@ -17,6 +19,16 @@ class WavTest(unittest.TestCase):
     def test_clips_samples_outside_the_full_scale(self):
         samples, _ = decode_wav(encode_wav(np.array([[2.0], [-2.0]], dtype=np.float32)))
         self.assertEqual(samples.tolist(), [[32767], [-32767]])
+
+    def test_opens_a_clip_with_8_bit_samples(self):
+        clip = io.BytesIO()
+        with wave.open(clip, "wb") as wav_file:
+            wav_file.setnchannels(1)
+            wav_file.setsampwidth(1)
+            wav_file.setframerate(8000)
+            wav_file.writeframes(bytes([0, 128, 255]))
+        samples, sample_rate_hz = decode_wav(clip.getvalue())
+        self.assertEqual((samples.dtype, samples.tolist(), sample_rate_hz), (np.uint8, [[0], [128], [255]], 8000))
 
     def test_keeps_stereo_frames_together(self):
         stereo = np.array([[0.5, -0.5], [0.25, -0.25]], dtype=np.float32)

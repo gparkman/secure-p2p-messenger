@@ -7,7 +7,7 @@ from tkinter import ttk
 from PIL import Image
 
 from secure_p2p.connection.protocol import Attachment
-from secure_p2p.window.chat_log import PIECE_CHARACTERS, ChatLog
+from secure_p2p.window.chat_log import ChatLog
 from secure_p2p.window.theme import Theme
 from secure_p2p.window.window_test_support import HiddenWindowTest, find_all, text_of
 
@@ -69,15 +69,14 @@ class ChatLogTest(HiddenWindowTest):
         self.assertGreater(self.text.yview()[0], 0.0)
 
     def test_a_long_message_is_unchanged_but_never_one_long_run(self):
-        body = "".join(chr(ord("a") + index % 26) for index in range(5 * PIECE_CHARACTERS + 7))
+        body = "".join(chr(ord("a") + index % 26) for index in range(1007))
         self.log.add_message("You", body, b"")
         self.assertEqual(self.lines()[0], f"[You]: {body}")
         changes = [index for kind, _, index in self.text.dump("1.0", "2.0", tag=True) if kind == "tagon"]
         changes += [index for kind, _, index in self.text.dump("1.0", "2.0", tag=True) if kind == "tagoff"]
         columns = sorted({int(index.split(".")[1]) for index in changes if index.startswith("1.")} | {len(body) + 7})
-        self.assertLessEqual(
-            max(after - before for before, after in zip(columns, columns[1:], strict=False)), PIECE_CHARACTERS
-        )
+        longest = max(after - before for before, after in zip(columns, columns[1:], strict=False))
+        self.assertLessEqual(longest, 200, "one long run can freeze the window for minutes")
 
     def test_the_latest_message_stays_in_view_when_the_log_shrinks(self):
         for index in range(100):
@@ -105,6 +104,7 @@ class ChatLogTest(HiddenWindowTest):
         Image.new("RGB", (300, 150)).save(picture, "PNG")
         for attachment, expected in (
             (Attachment("notes.txt", bytes(10), caption="read this"), (["notes.txt, 10 bytes"], 0, ["download"])),
+            (Attachment("a" * 100, b""), ([f"{'a' * 25}...{'a' * 25}, 0 bytes"], 0, ["download"])),
             (Attachment("pic.png", picture.getvalue()), None),
             (Attachment("broken.png", b"no"), (["broken.png, 2 bytes"], 0, ["download"])),
             (Attachment.voice(bytes(2048)), (["Voice recording, 2 KB"], 0, ["play", "download"])),

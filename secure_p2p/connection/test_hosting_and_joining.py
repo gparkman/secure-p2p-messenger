@@ -1,3 +1,4 @@
+import os
 import queue
 import socket
 import sys
@@ -8,7 +9,16 @@ from unittest import mock
 
 from secure_p2p.connection.cipher import KeyLength
 from secure_p2p.connection.discovery import find_local_ip
-from secure_p2p.connection.peer import NotConnectedError
+from secure_p2p.connection.peer import (
+    CLIENT_HANDSHAKE_SECONDS,
+    CONNECT_TIMEOUT_SECONDS,
+    FAILED_HANDSHAKE_PAUSE_SECONDS,
+    HEARTBEAT_INTERVAL_SECONDS,
+    SERVER_HANDSHAKE_SECONDS,
+    SILENCE_LIMIT_SECONDS,
+    SOCKET_POLL_SECONDS,
+    NotConnectedError,
+)
 from secure_p2p.connection.peer_events import Closed, Connected, StatusChanged, TextReceived
 from secure_p2p.connection.peer_test_support import (
     EVENT_TIMEOUT_SECONDS,
@@ -18,7 +28,7 @@ from secure_p2p.connection.peer_test_support import (
     start_peer,
     wait_for,
 )
-from secure_p2p.connection.protocol import Role
+from secure_p2p.connection.protocol import Role, SessionSetup, encode_setup, frame_payload
 
 PORT_IN_USE = "That port is already in use. Pick another one."
 # Windows gives a different reason when another program holds the search port.
@@ -55,6 +65,28 @@ class JoiningTest(unittest.TestCase):
         ]
         self.assertEqual(statuses_until(events, Connected), expected)
         self.assertTrue(client.is_connected)
+
+    def test_other_programs_messages_do_not_end_the_search(self):
+        ports = find_free_ports()
+        _, events = start_peer(self, Role.CLIENT, ports)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other_program:
+            # The search takes a moment to start listening, and nothing says when it does.
+            for _ in range(10):
+                other_program.sendto(b"hello printers", ("127.0.0.1", ports[1]))
+                time.sleep(0.03)
+        start_peer(self, Role.SERVER, ports)
+        self.assertIn(f"Connected to {self.ip}", statuses_until(events, (Connected, Closed)))
+
+    def test_a_host_that_does_not_know_the_password_is_refused(self):
+        with socket.create_server((self.ip, 0)) as host:
+            _, events = start_peer(self, Role.CLIENT, (host.getsockname()[1],), server_ip=self.ip)
+            connection, _ = host.accept()
+            with connection:
+                connection.sendall(frame_payload(encode_setup(SessionSetup(os.urandom(16), os.urandom(16), 256))))
+                connection.sendall(frame_payload(os.urandom(80)))
+                seen = events_until(events, (Connected, Closed))
+        expected = "Could not connect. They typed a different password."
+        self.assertEqual(seen[1:], [StatusChanged(expected), Closed()])
 
     @mock.patch("secure_p2p.connection.peer.SOCKET_POLL_SECONDS", 0.1)
     def test_either_side_can_start_long_before_the_other(self):
@@ -137,6 +169,27 @@ class PortTest(unittest.TestCase):
                 self.assertEqual(statuses_until(events, Closed)[-1], expected)
 
 
+class TimeLimitTest(unittest.TestCase):
+    """The other tests shorten the limits, so only this one sees the real ones."""
+
+    def test_a_stranger_cannot_hold_the_host_or_guess_quickly(self):
+        self.assertLessEqual(SERVER_HANDSHAKE_SECONDS, 5)
+        self.assertGreaterEqual(FAILED_HANDSHAKE_PAUSE_SECONDS, 1)
+
+    def test_a_client_outlasts_a_stranger_who_came_first(self):
+        host_is_busy = SERVER_HANDSHAKE_SECONDS + FAILED_HANDSHAKE_PAUSE_SECONDS
+        self.assertGreater(CLIENT_HANDSHAKE_SECONDS, 2 * host_is_busy)
+
+    def test_a_person_hears_within_15_seconds_that_it_failed(self):
+        self.assertLessEqual(max(CONNECT_TIMEOUT_SECONDS, CLIENT_HANDSHAKE_SECONDS, SILENCE_LIMIT_SECONDS), 15)
+
+    def test_the_host_announces_itself_every_second(self):
+        self.assertLessEqual(SOCKET_POLL_SECONDS, 1)
+
+    def test_a_quiet_chat_stays_open(self):
+        self.assertGreater(SILENCE_LIMIT_SECONDS, 2 * HEARTBEAT_INTERVAL_SECONDS)
+
+
 @mock.patch("secure_p2p.connection.peer.FAILED_HANDSHAKE_PAUSE_SECONDS", 0.1)
 class WrongPasswordTest(unittest.TestCase):
     def setUp(self):
@@ -186,7 +239,7 @@ class SlowStrangerTest(unittest.TestCase):
             self.addCleanup(is_done.set)
             client, events = start_peer(self, Role.CLIENT, ports, server_ip=ip)
             turned_away = f"Turned away {ip}. They took too long to send the password. Still waiting..."
-            self.assertEqual(server_events.get(timeout=3).text, turned_away)
+            self.assertEqual(server_events.get(timeout=EVENT_TIMEOUT_SECONDS).text, turned_away)
             wait_for(events, Connected)
             is_done.set()
             trickle.join()

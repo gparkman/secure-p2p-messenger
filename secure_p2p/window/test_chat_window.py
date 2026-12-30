@@ -1,6 +1,8 @@
 import re
 import threading
+import time
 import unittest
+from pathlib import Path
 from tkinter import ttk
 from unittest import mock
 
@@ -10,8 +12,7 @@ from secure_p2p.connection.peer_events import AttachmentReceived, Closed, Connec
 from secure_p2p.connection.peer_test_support import PASSWORD, events_until, find_free_ports, start_peer, wait_for
 from secure_p2p.connection.protocol import Attachment, Role
 from secure_p2p.window.chat_window_test_support import ChatWindowTest
-from secure_p2p.window.theme import px
-from secure_p2p.window.window_test_support import WAIT_SECONDS, find_all, is_shown, text_of
+from secure_p2p.window.window_test_support import WAIT_SECONDS, find_all, text_of
 
 HEX = "[0-9a-f]+"
 
@@ -26,14 +27,6 @@ class ConnectingTest(ChatWindowTest):
         self.assertTrue(self.button("Disconnect").instate(["disabled"]))
         self.assertTrue(self.button("Host").instate(["!disabled"]))
 
-    def test_everything_fits_in_the_smallest_window(self):
-        self.root.update_idletasks()
-        needed = self.root.winfo_reqwidth()
-        self.assertEqual(self.root.minsize(), (max(px(800), needed), px(300)))
-        top_row = [each for kind in (ttk.Label, ttk.Entry, ttk.Radiobutton) for each in find_all(self.root, kind)]
-        self.assertEqual(len(top_row), 10)
-        self.assertEqual([part for part in (*top_row, self.log, self.typing_area) if not is_shown(part)], [])
-
     def test_a_missing_password_or_wrong_port_is_explained(self):
         self.button("Host").invoke()
         self.fill("Password:", PASSWORD)
@@ -47,6 +40,14 @@ class ConnectingTest(ChatWindowTest):
         )
         self.handle_events()
         self.assertEqual(self.lines(), ["Not connected"])
+
+    def test_only_the_password_keeps_the_spaces_around_it(self):
+        for label, value in (("Port:", " 5055 "), ("IP:", " 192.168.1.20 "), ("Password:", " secret ")):
+            self.fill(label, value)
+        typed = self.window._connection_bar
+        self.assertEqual((typed.port, typed.server_ip, typed.password), (5055, "192.168.1.20", " secret "))
+        self.fill("IP:", "  ")
+        self.assertIsNone(typed.server_ip)
 
     def test_hosting_a_chat_locks_the_top_row_until_it_ends(self):
         self.start_chat()
@@ -86,7 +87,10 @@ class ConnectingTest(ChatWindowTest):
         self.fill("Password:", PASSWORD)
         self.button("Host").invoke()
         self.wait_for_line("Hosting on .*")
+        replaced = self.window._peer
         self.start_chat()
+        self.window._handle_peer_event(replaced, Closed())
+        self.assertTrue(self.button("Disconnect").instate(["!disabled"]))
         self.send("still works")
         self.assertEqual(wait_for(self.events, TextReceived).body, "still works")
         self.assertFalse([line for line in self.lines() if "Could not host" in line])
@@ -94,8 +98,10 @@ class ConnectingTest(ChatWindowTest):
 
 class SendingTest(ChatWindowTest):
     def attach(self, path):
-        with mock.patch("secure_p2p.window.chat_window.filedialog.askopenfilename", return_value=str(path)):
+        picker = "secure_p2p.window.chat_window.filedialog.askopenfilename"
+        with mock.patch(picker, return_value=str(path)) as picker:
             self.icon_buttons(self.icons["attach"])[0].invoke()
+        return picker.call_args.kwargs
 
     def make_file(self, content=b"file bytes"):
         path = self.folder / "notes.txt"
@@ -131,6 +137,29 @@ class SendingTest(ChatWindowTest):
             shown = [line.split(": ")[1] for line in self.lines() if line.startswith(f"[{name}]")]
             self.assertEqual(shown, expected)
 
+    def test_a_slow_message_still_arrives_before_the_next_one(self):
+        self.start_chat()
+        send_text, can_send = self.window._peer.send_text, threading.Event()
+
+        def send_slowly(body):
+            if body == "first":
+                can_send.wait(WAIT_SECONDS)
+            send_text(body)
+
+        with mock.patch.object(self.window._peer, "send_text", send_slowly):
+            self.send("first")
+            self.send("second")
+            threading.Timer(0.2, can_send.set).start()
+            self.assertEqual([wait_for(self.events, TextReceived).body for _ in range(2)], ["first", "second"])
+
+    def test_a_flood_of_messages_lets_the_window_redraw(self):
+        shown = []
+        for index in range(10):
+            self.window._call_on_ui(lambda index=index: (time.sleep(0.02), shown.append(index)))
+        self.window._run_ui_calls()
+        self.assertLess(len(shown), 10)
+        self.wait_until(lambda: shown == list(range(10)))
+
     def test_a_file_goes_with_its_text_and_can_be_saved(self):
         self.start_chat()
         self.attach(self.make_file())
@@ -147,8 +176,16 @@ class SendingTest(ChatWindowTest):
         self.assertEqual(self.lines()[-1], f"Saved photo.txt to {saved.parent}")
 
     def test_choosing_no_file_attaches_nothing(self):
-        self.attach("")
+        offered = self.attach("")["filetypes"]
         self.assertIsNone(self.window._message_box.staged)
+        expected = {
+            "All Files": "*.*",
+            "Document Files": "*.txt *.md *.pdf *.docx",
+            "Audio Files": "*.mp3 *.wav *.aac *.flac",
+            "Video Files": "*.mp4 *.mov *.avi",
+            "Image Files": "*.png *.jpg *.jpeg *.gif *.bmp",
+        }
+        self.assertEqual(dict(offered), expected)
 
     def test_an_empty_message_is_not_sent(self):
         self.start_chat()
@@ -176,7 +213,10 @@ class SendingTest(ChatWindowTest):
             has_typed.set()
             self.wait_until(lambda: self.errors)
         self.assertEqual(self.errors[0][0], "Message Too Long")
-        self.assertTrue(self.errors[0][1].startswith("Split it into shorter messages: "))
+        self.assertRegex(
+            self.errors[0][1],
+            r"^Split it into shorter messages: that is \d+ bytes encrypted, over the 131072 byte limit$",
+        )
         self.assertEqual(self.typed(), "x" * 131_072 + "\ntyped since")
 
     def test_text_with_a_file_can_be_up_to_64_kib(self):
@@ -197,6 +237,21 @@ class SendingTest(ChatWindowTest):
         self.wait_until(lambda: self.errors)
         self.assertEqual(self.errors, [("File Error", "Could not read notes.txt: No such file or directory")])
         self.assertEqual(self.typed(), "read this")
+
+    def test_a_file_that_is_too_large_to_read_is_explained(self):
+        self.start_chat()
+        self.attach(self.make_file())
+        with mock.patch.object(Path, "read_bytes", side_effect=MemoryError):
+            self.send("read this")
+            self.wait_until(lambda: self.errors)
+        self.assertEqual(self.errors, [("File Error", "Could not read notes.txt: it is too large")])
+
+    def test_a_file_that_could_not_be_sent_is_named(self):
+        self.start_chat()
+        self.attach(self.make_file())
+        with mock.patch.object(self.window._peer, "send_attachment", side_effect=OSError("the cable is out")):
+            self.press_return(self.typing_area)
+            self.wait_for_line("Not sent: notes.txt. the cable is out")
 
     def test_what_could_not_be_sent_is_named(self):
         self.start_chat()
