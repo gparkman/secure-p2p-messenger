@@ -116,7 +116,7 @@ Nothing. Messages and received files live in memory until the window closes. The
 
 ## How the tests are organized
 
-The tests use `unittest` and sit next to the code they test.
+The tests use `unittest` and sit next to the code they test. `run_tests.py` runs what `python -m unittest` would, but four files at a time, because most tests spend their time waiting. Each of its four processes loads every test and is handed one file after another.
 
 - `test_chat_session.py`, `test_hosting_and_joining.py` and `test_hostile_client.py` run real servers and clients on spare ports, so they cover the channel, discovery, typed addresses and TCP too. A hand-made client there sends oversized, replayed and reflected frames, stalls the handshake and goes silent.
 - The window tests build the real window, keep it hidden and press its buttons.

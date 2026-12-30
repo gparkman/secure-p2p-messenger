@@ -1,10 +1,11 @@
 import json
 import os
+import shutil
 import subprocess
 import time
 import unittest
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import mkdtemp
 from unittest import mock
 
 import numpy as np
@@ -23,9 +24,10 @@ def wait_until(is_done):
 
 class SoundCardTest(unittest.TestCase):
     def setUp(self):
-        folder = TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.output = Path(folder.name) / "played"
+        folder = Path(mkdtemp())
+        # On Windows, a killed process can keep its file open a little longer, so this tries until the folder is gone.
+        self.addCleanup(wait_until, lambda: shutil.rmtree(folder, ignore_errors=True) or not folder.exists())
+        self.output = folder / "played"
         environment = {"PYTHONPATH": str(FAKE_SOUND_CARD), "FAKE_SOUND_CARD_OUTPUT": str(self.output)}
         self.start_patch(mock.patch.dict(os.environ, environment))
         self.processes = []
