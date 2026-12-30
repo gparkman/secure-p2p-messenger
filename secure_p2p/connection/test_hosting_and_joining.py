@@ -23,6 +23,7 @@ from secure_p2p.connection.peer_events import Closed, Connected, StatusChanged, 
 from secure_p2p.connection.peer_test_support import (
     EVENT_TIMEOUT_SECONDS,
     events_until,
+    find_discovery_port,
     find_free_port,
     find_free_ports,
     start_peer,
@@ -45,11 +46,11 @@ class JoiningTest(unittest.TestCase):
         self.ip = find_local_ip()
 
     def test_a_typed_ip_connects_without_discovery(self):
-        port = find_free_port(socket.SOCK_STREAM)
-        _, server_events = start_peer(self, Role.SERVER, (port, find_free_port(socket.SOCK_DGRAM)))
+        port, discovery_port = find_free_ports()
+        _, server_events = start_peer(self, Role.SERVER, (port, discovery_port))
         first = server_events.get(timeout=EVENT_TIMEOUT_SECONDS).text
         self.assertEqual(first, f"Hosting on {self.ip}:{port}. Waiting for someone to connect...")
-        _, events = start_peer(self, Role.CLIENT, (port, find_free_port(socket.SOCK_DGRAM)), server_ip=self.ip)
+        _, events = start_peer(self, Role.CLIENT, (port, find_discovery_port()), server_ip=self.ip)
         expected = [f"Connecting to {self.ip}:{port}...", f"Connected to {self.ip}"]
         self.assertEqual(statuses_until(events, Connected), expected)
         self.assertEqual(statuses_until(server_events, Connected), [f"Connected to {self.ip}"])
@@ -164,7 +165,7 @@ class PortTest(unittest.TestCase):
                 if kind is socket.SOCK_STREAM:
                     holder.listen()
                 held = holder.getsockname()[1]
-                ports = (held, find_free_port(socket.SOCK_DGRAM)) if role is Role.SERVER else (held, held)
+                ports = (held, find_discovery_port()) if role is Role.SERVER else (held, held)
                 _, events = start_peer(self, role, ports)
                 self.assertEqual(statuses_until(events, Closed)[-1], expected)
 
@@ -225,10 +226,12 @@ class WrongPasswordTest(unittest.TestCase):
             self.assertGreater(time.monotonic() - turned_away_at, 0.6)
 
 
-@mock.patch("secure_p2p.connection.peer.FAILED_HANDSHAKE_PAUSE_SECONDS", 0.1)
-@mock.patch("secure_p2p.connection.peer.SERVER_HANDSHAKE_SECONDS", 0.6)
 class SlowStrangerTest(unittest.TestCase):
     def check_a_real_client_gets_in(self, stranger_sends):
+        # Only the stranger gets the short limit. A real client can need longer than this on a slow computer.
+        short_limit = mock.patch("secure_p2p.connection.peer.SERVER_HANDSHAKE_SECONDS", 0.6)
+        short_limit.start()
+        self.addCleanup(short_limit.stop)
         ports, ip = find_free_ports(), find_local_ip()
         _, server_events = start_peer(self, Role.SERVER, ports)
         server_events.get(timeout=EVENT_TIMEOUT_SECONDS)
@@ -240,6 +243,7 @@ class SlowStrangerTest(unittest.TestCase):
             client, events = start_peer(self, Role.CLIENT, ports, server_ip=ip)
             turned_away = f"Turned away {ip}. They took too long to send the password. Still waiting..."
             self.assertEqual(server_events.get(timeout=EVENT_TIMEOUT_SECONDS).text, turned_away)
+            short_limit.stop()
             wait_for(events, Connected)
             is_done.set()
             trickle.join()

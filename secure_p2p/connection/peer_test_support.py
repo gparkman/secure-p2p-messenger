@@ -3,7 +3,7 @@ import socket
 
 from secure_p2p.connection.channel import HELLO, associated_data
 from secure_p2p.connection.cipher import KeyLength, SessionCipher
-from secure_p2p.connection.discovery import find_local_ip
+from secure_p2p.connection.discovery import LOOPBACK_ADDRESS, find_local_ip
 from secure_p2p.connection.peer import Peer
 from secure_p2p.connection.peer_events import Connected
 from secure_p2p.connection.protocol import Role, decode_message, decode_setup, encode_message, frame_payload
@@ -18,8 +18,25 @@ def find_free_port(kind):
         return probe.getsockname()[1]
 
 
+def find_discovery_port():
+    """Finds a port no other running test announces to or searches on, so their hosts and clients can't get mixed up."""
+    while True:
+        port = find_free_port(socket.SOCK_DGRAM)
+        # Peers use this port for UDP only, so holding it for TCP until this process ends keeps it out of other tests.
+        reservation = socket.socket()
+        try:
+            reservation.bind((LOOPBACK_ADDRESS, port))
+        except OSError:
+            reservation.close()
+        else:
+            reservation.detach()
+            return port
+
+
 def find_free_ports():
-    return find_free_port(socket.SOCK_STREAM), find_free_port(socket.SOCK_DGRAM)
+    # Holding the discovery port first keeps the same number from being picked for hosting.
+    discovery_port = find_discovery_port()
+    return find_free_port(socket.SOCK_STREAM), discovery_port
 
 
 def start_peer(test, role, ports, key_length=KeyLength.AES_128, password=PASSWORD, server_ip=None):

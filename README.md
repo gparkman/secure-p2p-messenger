@@ -87,7 +87,7 @@ each folder holds one part of the app, with its tests next to the code.
   - `attachment_preview.py` makes the name, size and thumbnail of a file.
   - `theme.py` holds the colours and draws the buttons and boxes. `icons.py` loads the icons and draws the sound bars.
   - `downloads.py` saves received files to the Downloads folder.
-- `test_file_lengths.py` fails on a file over 300 lines. `test_safe_to_publish.py` fails if a file or commit holds a key, a login, a home folder path or an email address.
+- `run_tests.py` runs every test. `test_file_lengths.py` fails on a file over 300 lines. `test_safe_to_publish.py` fails if a file or commit holds a key, a login, a home folder path or an email address.
 
 ## troubleshooting
 
@@ -104,7 +104,7 @@ each folder holds one part of the app, with its tests next to the code.
 
 ```
 pip install -r requirements-dev.txt
-python -m unittest
+python run_tests.py
 ruff format --check .
 ruff check .
 ```
@@ -112,6 +112,8 @@ ruff check .
 the tests cover the cipher, tampered, replayed and reflected frames, rekeying while both sides send at once, a wrong password, slow or silent strangers, lost connections, oversized frames, the wire format, file chunking, saving downloads, WAV encoding, image previews of corrupt files, restarting a session on the same ports, typed addresses, and a real server and client that find each other over udp on this machine.
 
 they also use the window's buttons and boxes, and record and play through a fake sound card. the window stays hidden and nothing touches your microphone or speakers, so you can keep working. on macOS, Python icons show up in the Dock for a few seconds.
+
+`run_tests.py` runs four test files at a time. to run just one, use `python -m unittest` and its name, such as `python -m unittest secure_p2p.voice.test_audio`.
 
 GitHub runs all of this on every pull request, on Python 3.10 and 3.13.
 

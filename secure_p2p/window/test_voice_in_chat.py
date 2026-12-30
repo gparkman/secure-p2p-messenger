@@ -13,6 +13,10 @@ from secure_p2p.window.icons import draw_sound_bars
 
 
 class VoiceInChatTest(ChatWindowTest, SoundCardTest):
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(self.window.stop_audio)
+
     def record_button(self):
         return self.icon_buttons(self.icons["record"])
 
