@@ -3,7 +3,7 @@ import socket
 
 from secure_p2p.connection.channel import HELLO, associated_data
 from secure_p2p.connection.cipher import KeyLength, SessionCipher
-from secure_p2p.connection.discovery import find_local_ip
+from secure_p2p.connection.discovery import LOOPBACK_ADDRESS, find_local_ip
 from secure_p2p.connection.peer import Peer
 from secure_p2p.connection.peer_events import Connected
 from secure_p2p.connection.protocol import Role, decode_message, decode_setup, encode_message, frame_payload
@@ -18,8 +18,22 @@ def find_free_port(kind):
         return probe.getsockname()[1]
 
 
+def reserve_discovery_port():
+    while True:
+        port = find_free_port(socket.SOCK_DGRAM)
+        reservation = socket.socket()
+        try:
+            reservation.bind((LOOPBACK_ADDRESS, port))
+        except OSError:
+            reservation.close()
+        else:
+            reservation.detach()
+            return port
+
+
 def find_free_ports():
-    return find_free_port(socket.SOCK_STREAM), find_free_port(socket.SOCK_DGRAM)
+    discovery_port = reserve_discovery_port()
+    return find_free_port(socket.SOCK_STREAM), discovery_port
 
 
 def start_peer(test, role, ports, key_length=KeyLength.AES_128, password=PASSWORD, server_ip=None):

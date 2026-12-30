@@ -32,4 +32,4 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff format --check .
       - run: ruff check .
-      - run: xvfb-run python -W error::DeprecationWarning -m unittest
+      - run: xvfb-run python -W error::DeprecationWarning run_tests.py
