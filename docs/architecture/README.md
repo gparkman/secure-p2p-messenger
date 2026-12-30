@@ -110,7 +110,7 @@ Nothing. Messages and received files live in memory until the window closes. The
 ## What it depends on
 
 - `cryptography` gives PBKDF2, HKDF, HMAC, AES, TripleDES and PKCS7. Only `cipher.py` imports it. TripleDES needs version 43 or later.
-- `sounddevice` and `numpy` record and play audio. Only `audio.py` and `audio_process.py` import them.
+- `sounddevice` records and plays audio. Only `audio_process.py` imports it.
 - `Pillow` makes image thumbnails, draws the buttons and shrinks the icons. Only `window/` imports it.
 - The icons are pictures from Lucide. [Third-party notices](../../third-party-notices.md) has the version and license.
 

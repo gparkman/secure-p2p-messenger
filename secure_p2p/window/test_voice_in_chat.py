@@ -1,7 +1,6 @@
 import unittest
+from array import array
 from unittest import mock
-
-import numpy as np
 
 from secure_p2p.connection.peer_events import AttachmentReceived
 from secure_p2p.connection.peer_test_support import wait_for
@@ -34,7 +33,7 @@ class VoiceInChatTest(ChatWindowTest, SoundCardTest):
         self.send("listen")
         received = wait_for(self.events, AttachmentReceived).attachment
         self.assertEqual((received.is_voice, received.caption), (True, "listen"))
-        self.assertGreater(len(decode_wav(received.content)[0]), 0)
+        self.assertGreater(decode_wav(received.content).frame_count, 0)
         button.invoke()
         self.assertEqual((len(self.processes), self.record_button()), (2, []))
 
@@ -55,7 +54,7 @@ class VoiceInChatTest(ChatWindowTest, SoundCardTest):
 
     def test_a_received_clip_plays(self):
         self.start_chat()
-        self.other.send_attachment(Attachment.voice(encode_wav(np.array([[0.5], [0.25]]))))
+        self.other.send_attachment(Attachment.voice(encode_wav(array("h", [16383, 8191]).tobytes())))
         self.wait_until(lambda: self.icon_buttons(self.icons["play"], self.log))
         self.icon_buttons(self.icons["play"], self.log)[0].invoke()
         self.assertEqual(self.processes[0].wait(10), 0)
@@ -67,7 +66,7 @@ class VoiceInChatTest(ChatWindowTest, SoundCardTest):
 
     def test_closing_the_window_stops_recording_and_playing(self):
         self.record_button()[0].invoke()
-        self.window._play_voice(Attachment.voice(encode_wav(np.zeros((441_000, 1)))))
+        self.window._play_voice(Attachment.voice(encode_wav(bytes(882_000))))
         self.assertEqual([process.poll() for process in self.processes], [None, None])
         self.window.stop_audio()
         self.assertNotIn(None, [process.poll() for process in self.processes])

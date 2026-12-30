@@ -4,11 +4,12 @@ import shutil
 import subprocess
 import time
 import unittest
+import wave
+from array import array
+from io import BytesIO
 from pathlib import Path
 from tempfile import mkdtemp
 from unittest import mock
-
-import numpy as np
 
 FAKE_SOUND_CARD = Path(__file__).parent / "fake_sound_card"
 WAIT_SECONDS = 10
@@ -20,6 +21,14 @@ def wait_until(is_done):
         if time.monotonic() > deadline:
             raise AssertionError("it never happened")
         time.sleep(0.01)
+
+
+def make_clip(samples, channels=1, sample_bytes=2, sample_rate_hz=44_100):
+    clip = BytesIO()
+    with wave.open(clip, "wb") as wav_file:
+        wav_file.setparams((channels, sample_bytes, sample_rate_hz, 0, "NONE", None))
+        wav_file.writeframes(samples)
+    return clip.getvalue()
 
 
 class SoundCardTest(unittest.TestCase):
@@ -56,5 +65,6 @@ class SoundCardTest(unittest.TestCase):
     def played(self):
         header, _, samples = self.output.read_bytes().partition(b"\n")
         settings = json.loads(header)
-        whole = len(samples) // np.dtype(settings["type"]).itemsize
-        return settings, np.frombuffer(samples, settings["type"], whole).tolist()
+        played = array({"uint8": "B", "int16": "h", "float32": "f"}[settings["type"]])
+        played.frombytes(samples[: len(samples) // played.itemsize * played.itemsize])
+        return settings, played.tolist()

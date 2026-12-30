@@ -3,10 +3,9 @@ import queue
 import sys
 import time
 
-import numpy as np
 import sounddevice as sd
 
-from secure_p2p.voice.audio import RECORDING_CHANNELS, RECORDING_SAMPLE_TYPE, SAMPLE_RATE_HZ, STARTED, decode_wav
+from secure_p2p.voice.audio import RECORDING_CHANNELS, RECORDING_SAMPLE_TYPE, SAMPLE_RATE_HZ, STARTED, Clip, decode_wav
 
 # The end of a clip is still in the sound card's buffer when its length is up.
 CLIP_END_SECONDS = 0.5
@@ -16,15 +15,14 @@ UINT8_SILENCE = 128
 class ClipPlayer:
     """A stream callback that follows the clip with silence, because ending the stream could deadlock too."""
 
-    def __init__(self, samples: np.ndarray):
-        self._samples = samples
-        self._silence = UINT8_SILENCE if samples.dtype == np.uint8 else 0
+    def __init__(self, clip: Clip):
+        self._samples = clip.samples
+        self._silence = bytes([UINT8_SILENCE if clip.sample_type == "uint8" else 0])
         self._position = 0
 
-    def __call__(self, output: np.ndarray, frame_count: int, time_info, status) -> None:
-        piece = self._samples[self._position : self._position + frame_count]
-        output[: len(piece)] = piece
-        output[len(piece) :] = self._silence
+    def __call__(self, output, frame_count: int, time_info, status) -> None:
+        piece = self._samples[self._position : self._position + len(output)]
+        output[:] = piece.ljust(len(output), self._silence)
         self._position += len(piece)
 
 
@@ -34,22 +32,23 @@ def report_started() -> None:
 
 
 def play() -> None:
-    samples, sample_rate_hz = decode_wav(sys.stdin.buffer.read())
-    stream = sd.OutputStream(
-        samplerate=sample_rate_hz, channels=samples.shape[1], dtype=samples.dtype, callback=ClipPlayer(samples)
+    clip = decode_wav(sys.stdin.buffer.read())
+    stream = sd.RawOutputStream(
+        samplerate=clip.sample_rate_hz, channels=clip.channels, dtype=clip.sample_type, callback=ClipPlayer(clip)
     )
     stream.start()
     report_started()
-    time.sleep(len(samples) / sample_rate_hz + CLIP_END_SECONDS)
+    time.sleep(clip.frame_count / clip.sample_rate_hz + CLIP_END_SECONDS)
 
 
 def record() -> None:
     blocks: queue.SimpleQueue[bytes] = queue.SimpleQueue()
-    stream = sd.InputStream(
+    stream = sd.RawInputStream(
         samplerate=SAMPLE_RATE_HZ,
         channels=RECORDING_CHANNELS,
         dtype=RECORDING_SAMPLE_TYPE,
-        callback=lambda block, *_: blocks.put(block.tobytes()),
+        dither_off=True,
+        callback=lambda block, *_: blocks.put(bytes(block)),
     )
     stream.start()
     report_started()
