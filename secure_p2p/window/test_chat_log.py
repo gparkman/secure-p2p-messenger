@@ -16,8 +16,8 @@ class ChatLogTest(HiddenWindowTest):
     def setUp(self):
         super().setUp()
         self.theme = Theme(self.root)
-        self.downloaded = []
-        self.log = ChatLog(self.root, self.theme, on_download=self.downloaded.append)
+        self.played, self.downloaded = [], []
+        self.log = ChatLog(self.root, self.theme, on_play=self.played.append, on_download=self.downloaded.append)
         self.log.frame.pack(fill=tk.BOTH, expand=True)
         self.root.geometry("500x300")
         self.handle_events()
@@ -107,6 +107,7 @@ class ChatLogTest(HiddenWindowTest):
             (Attachment("notes.txt", bytes(10), caption="read this"), (["notes.txt, 10 bytes"], 0, ["download"])),
             (Attachment("pic.png", picture.getvalue()), None),
             (Attachment("broken.png", b"no"), (["broken.png, 2 bytes"], 0, ["download"])),
+            (Attachment.voice(bytes(2048)), (["Voice recording, 2 KB"], 0, ["play", "download"])),
         ):
             with self.subTest(name=attachment.name):
                 self.log.add_attachment("Client", attachment, b"\x0f")
@@ -117,13 +118,14 @@ class ChatLogTest(HiddenWindowTest):
                     self.assertEqual((labels, pictures, icons), expected)
         self.assertEqual(self.lines()[:3], ["[Client]: read this", "", "[CIPHERTEXT] 0f"])
 
-    def test_each_row_downloads_its_own_attachment(self):
-        first, second = Attachment("first.txt", b"first"), Attachment("second.txt", b"second")
+    def test_each_row_plays_and_downloads_its_own_attachment(self):
+        first, second = Attachment.voice(b"first"), Attachment.voice(b"second")
         self.log.add_attachment("You", first, b"")
         self.log.add_attachment("You", second, b"")
-        for button in self.icon_buttons(self.theme.icons["download"]):
-            button.invoke()
-        self.assertCountEqual(self.downloaded, [first, second])
+        for name, calls in (("play", self.played), ("download", self.downloaded)):
+            for button in self.icon_buttons(self.theme.icons[name]):
+                button.invoke()
+            self.assertCountEqual(calls, [first, second])
 
 
 if __name__ == "__main__":

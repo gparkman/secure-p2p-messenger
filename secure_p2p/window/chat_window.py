@@ -4,7 +4,9 @@ import queue
 import threading
 import time
 import tkinter as tk
+from collections import deque
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -21,10 +23,11 @@ from secure_p2p.connection.peer_events import (
     TextSent,
 )
 from secure_p2p.connection.protocol import CHUNK_SIZE, TEXT_ENCODING, Attachment, FrameTooLargeError, Role
+from secure_p2p.voice.audio import AudioError, VoicePlayer, VoiceRecorder
 from secure_p2p.window.chat_log import YOU, ChatLog
 from secure_p2p.window.connection_bar import ConnectionBar
 from secure_p2p.window.downloads import save_to_downloads
-from secure_p2p.window.message_box import MessageBox
+from secure_p2p.window.message_box import MessageBox, StagedMedia
 from secure_p2p.window.theme import GAP, Theme, px
 
 WINDOW_TITLE = "gparkman"
@@ -34,6 +37,8 @@ MIN_WINDOW_HEIGHT = 300
 UI_POLL_MS = 50
 UI_CALLS_SECONDS = 0.05
 REDRAW_MS = 10
+SOUND_BAR_COUNT = 7
+SOUND_BAR_MS = 80
 EDGE_PADDING = 12
 FILE_TYPES = [
     ("All Files", "*.*"),
@@ -50,6 +55,8 @@ class ChatWindow:
         self._root = root
         self._peer: Peer | None = None
         self._role = Role.SERVER
+        self._recorder: VoiceRecorder | None = None
+        self._player = VoicePlayer()
         self._ui_calls: queue.SimpleQueue[tuple[Callable, tuple]] = queue.SimpleQueue()
         self._outbox: queue.Queue[tuple[Callable, tuple]] = queue.Queue()
 
@@ -63,10 +70,11 @@ class ChatWindow:
             theme,
             on_send=self._send_message,
             on_attach=self._browse_for_file,
+            on_record=self._toggle_recording,
         )
         # Packed first, so a short window shrinks the chat instead of cutting this off.
         self._message_box.frame.pack(side=tk.BOTTOM, fill=tk.X, padx=px(EDGE_PADDING), pady=(px(GAP), px(EDGE_PADDING)))
-        self._chat_log = ChatLog(root, theme, on_download=self._save_attachment)
+        self._chat_log = ChatLog(root, theme, on_play=self._play_voice, on_download=self._save_attachment)
         self._chat_log.frame.pack(fill=tk.BOTH, expand=True, padx=px(EDGE_PADDING))
         self._chat_log.add_status("Not connected")
         self._widen_to_fit()
@@ -187,15 +195,39 @@ class ChatWindow:
         if chosen:
             self._message_box.stage(Path(chosen))
 
-    def _send_staged(self, peer: Peer, staged: Path, caption: str) -> None:
+    def _toggle_recording(self) -> None:
+        if self._recorder is None:
+            recorder = VoiceRecorder()
+            try:
+                recorder.start()
+            except AudioError as error:
+                messagebox.showerror("Audio Error", str(error))
+                return
+            self._recorder = recorder
+            self._show_loudness(deque([0.0] * SOUND_BAR_COUNT, maxlen=SOUND_BAR_COUNT), recorder)
+            return
+        wav_bytes = self._recorder.stop()
+        self._recorder = None
+        self._message_box.show_microphone()
+        if wav_bytes:
+            self._message_box.stage(Attachment.voice(wav_bytes))
+
+    def _show_loudness(self, loudnesses: deque[float], recorder: VoiceRecorder) -> None:
+        if recorder is not self._recorder:
+            return
+        loudnesses.append(recorder.loudness)
+        self._message_box.show_sound_bars(loudnesses)
+        self._root.after(SOUND_BAR_MS, self._show_loudness, loudnesses, recorder)
+
+    def _send_staged(self, peer: Peer, staged: StagedMedia, caption: str) -> None:
         try:
-            attachment = Attachment(staged.name, staged.read_bytes(), caption=caption)
+            attachment = staged if isinstance(staged, Attachment) else Attachment(staged.name, staged.read_bytes())
         except (OSError, MemoryError) as error:
             reason = error.strerror if isinstance(error, OSError) else "it is too large"
             self._call_on_ui(self._return_text, caption, "File Error", f"Could not read {staged.name}: {reason}")
             return
         try:
-            peer.send_attachment(attachment)
+            peer.send_attachment(replace(attachment, caption=caption))
         except Exception as error:
             quoted_caption = f' with "{caption}"' if caption else ""
             self._call_on_ui(
@@ -210,6 +242,17 @@ class ChatWindow:
             messagebox.showerror("File Error", f"Could not save {attachment.name}: {error.strerror}")
             return
         self._chat_log.add_status(f"Saved {path.name} to {path.parent}")
+
+    def _play_voice(self, attachment: Attachment) -> None:
+        try:
+            self._player.play(attachment.content)
+        except AudioError as error:
+            messagebox.showerror("Playback Error", str(error))
+
+    def stop_audio(self) -> None:
+        self._player.stop()
+        if self._recorder is not None:
+            self._recorder.stop()
 
 
 def _explain_send_failure(peer: Peer, error: Exception) -> str:

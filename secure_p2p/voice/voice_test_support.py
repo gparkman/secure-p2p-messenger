@@ -1,0 +1,58 @@
+import json
+import os
+import subprocess
+import time
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import mock
+
+import numpy as np
+
+FAKE_SOUND_CARD = Path(__file__).parent / "fake_sound_card"
+WAIT_SECONDS = 10
+
+
+def wait_until(is_done):
+    deadline = time.monotonic() + WAIT_SECONDS
+    while not is_done():
+        if time.monotonic() > deadline:
+            raise AssertionError("it never happened")
+        time.sleep(0.01)
+
+
+class SoundCardTest(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.output = Path(folder.name) / "played"
+        environment = {"PYTHONPATH": str(FAKE_SOUND_CARD), "FAKE_SOUND_CARD_OUTPUT": str(self.output)}
+        self.start_patch(mock.patch.dict(os.environ, environment))
+        self.processes = []
+        real_popen = subprocess.Popen
+
+        def start_process(*arguments, **options):
+            self.processes.append(real_popen(*arguments, **options))
+            return self.processes[-1]
+
+        self.start_patch(mock.patch("secure_p2p.voice.audio.subprocess.Popen", start_process))
+        self.addCleanup(self.end_processes)
+
+    def start_patch(self, patch):
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def end_processes(self):
+        for process in self.processes:
+            process.kill()
+            process.wait()
+            process.stdout.close()
+
+    def sound_card(self, behavior):
+        self.start_patch(mock.patch.dict(os.environ, {"FAKE_SOUND_CARD": behavior}))
+
+    def played(self):
+        header, _, samples = self.output.read_bytes().partition(b"\n")
+        settings = json.loads(header)
+        whole = len(samples) // np.dtype(settings["type"]).itemsize
+        return settings, np.frombuffer(samples, settings["type"], whole).tolist()
