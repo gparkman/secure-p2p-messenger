@@ -184,8 +184,8 @@ class TimeLimitTest(unittest.TestCase):
     def test_a_person_hears_within_15_seconds_that_it_failed(self):
         self.assertLessEqual(max(CONNECT_TIMEOUT_SECONDS, CLIENT_HANDSHAKE_SECONDS, SILENCE_LIMIT_SECONDS), 15)
 
-    def test_the_host_announces_itself_every_second(self):
-        self.assertLessEqual(SOCKET_POLL_SECONDS, 1)
+    def test_the_host_announces_itself_four_times_a_second(self):
+        self.assertLessEqual(SOCKET_POLL_SECONDS, 0.25)
 
     def test_a_quiet_chat_stays_open(self):
         self.assertGreater(SILENCE_LIMIT_SECONDS, 2 * HEARTBEAT_INTERVAL_SECONDS)
